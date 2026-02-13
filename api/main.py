@@ -146,10 +146,19 @@ def parse_terms(text: str, limit: int = 8) -> list[str]:
     return out
 
 
-def summarize_text(text: str, max_chars: int = 420) -> str:
+def _clean_preview_text(text: str) -> str:
     compact = " ".join((text or "").split()).strip()
+    compact = compact.replace("…", "...")
+    compact = re.sub(r"\.{4,}", "...", compact)
+    compact = re.sub(r"\s+\.\.\.$", "...", compact)
+    return compact
+
+
+def summarize_text(text: str, max_chars: int = 420) -> tuple[str, bool]:
+    compact = _clean_preview_text(text)
     if len(compact) <= max_chars:
-        return compact
+        return compact, False
+
     sliced = compact[: max_chars - 3].rstrip()
     sentence_cut = max(
         sliced.rfind(". "),
@@ -163,14 +172,17 @@ def summarize_text(text: str, max_chars: int = 420) -> str:
         word_cut = sliced.rfind(" ")
         if word_cut >= int(max_chars * 0.72):
             sliced = sliced[:word_cut].rstrip()
-    return sliced + "..."
+
+    tail_trimmed = re.sub(r"(?:[.\u2026]\s*)+$", "", sliced).rstrip()
+    short_text = (tail_trimmed or sliced).rstrip() + "..."
+    return short_text, True
 
 
 def _normalize_text_key(text: str) -> str:
     return re.sub(r"\s+", " ", (text or "")).strip().lower()
 
 
-def build_perspective_snippet(row: dict[str, Any], max_chars: int = 540) -> str:
+def _extract_perspective_text(row: dict[str, Any]) -> str:
     title = " ".join((str(row.get("title") or "")).split()).strip()
     title_key = _normalize_text_key(title)
     candidates = [
@@ -193,9 +205,25 @@ def build_perspective_snippet(row: dict[str, Any], max_chars: int = 540) -> str:
             else:
                 continue
 
-        return summarize_text(candidate, max_chars=max_chars)
+        return _clean_preview_text(candidate)
 
     return ""
+
+
+def build_perspective_preview(
+    row: dict[str, Any],
+    max_chars: int = 420,
+) -> dict[str, Any]:
+    full_text = _extract_perspective_text(row)
+    if not full_text:
+        return {"short_text": "", "full_text": "", "truncated": False}
+
+    short_text, truncated = summarize_text(full_text, max_chars=max_chars)
+    return {
+        "short_text": short_text,
+        "full_text": full_text,
+        "truncated": bool(truncated),
+    }
 
 
 def normalize_title(title: str) -> str:
@@ -937,7 +965,7 @@ def build_stories(
             perspective_lang = row.get("article_lang") or row.get("source_lang") or "en"
             if perspective_lang != cluster["lang"]:
                 continue
-            perspective_snippet = build_perspective_snippet(row, max_chars=540)
+            perspective_preview = build_perspective_preview(row, max_chars=420)
             perspectives.append(
                 {
                     "source": row.get("site_label") or site_key,
@@ -952,7 +980,9 @@ def build_stories(
                     "tone": row.get("tone"),
                     "tone_label": tone_label(row.get("tone", "neutral")),
                     "tone_score": round(to_float(row.get("tone_score")), 3),
-                    "snippet": perspective_snippet,
+                    "snippet": perspective_preview["short_text"],
+                    "snippet_full": perspective_preview["full_text"],
+                    "snippet_truncated": bool(perspective_preview["truncated"]),
                     "matched_terms": row.get("matched_terms") or [],
                 }
             )
@@ -1139,6 +1169,331 @@ def build_timeline(rows: list[dict[str, Any]], days: int) -> list[dict[str, Any]
             timeline[key][f"frame_{frame}"] += 1
 
     return [timeline[day.isoformat()] for day in dates]
+
+
+SOURCE_HEALTH_RANK = {
+    "down": 0,
+    "stale": 1,
+    "degraded": 2,
+    "no_data": 3,
+    "low_relevance": 4,
+    "healthy": 5,
+}
+
+
+def _streak_from_latest(rows: list[dict[str, Any]], predicate) -> int:
+    streak = 0
+    for row in rows:
+        if not predicate(row):
+            break
+        streak += 1
+    return streak
+
+
+def _source_health_decision(
+    *,
+    rows: list[dict[str, Any]],
+    avg_seen: float,
+    avg_ratio: float,
+    feed_success_pct: float,
+) -> tuple[str, str]:
+    if not rows:
+        return "no_data", "No source metrics in selected window."
+
+    no_new_streak = _streak_from_latest(rows, lambda item: int(item["inserted_count"]) <= 0)
+    fail_streak = _streak_from_latest(rows, lambda item: not bool(item["feed_ok"]))
+    empty_streak = _streak_from_latest(rows, lambda item: int(item["entries_seen"]) <= 0)
+
+    if fail_streak >= 2:
+        return "down", f"Feed fetch failed in {fail_streak} consecutive runs."
+    if no_new_streak >= 6 and avg_seen >= 4.0:
+        return "stale", f"No new inserts in {no_new_streak} consecutive runs."
+    if empty_streak >= 3 and avg_seen >= 5.0:
+        return "degraded", f"Zero parsed entries in {empty_streak} consecutive runs."
+    if feed_success_pct < 70.0:
+        return "degraded", f"Feed success rate is only {feed_success_pct:.1f}%."
+    if avg_seen >= 4.0 and avg_ratio < 0.03:
+        return "low_relevance", "Very low Israel relevance ratio for this source."
+    return "healthy", "Source is stable."
+
+
+def fetch_source_health(
+    *,
+    days: int = 14,
+    runs_per_source: int = 12,
+    limit: int = 80,
+) -> dict[str, Any]:
+    safe_days = sanitize_days(days)
+    safe_runs = max(3, min(30, int(runs_per_source)))
+    safe_limit = max(1, min(500, int(limit)))
+
+    try:
+        with get_conn() as conn, conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, name, lang, enabled
+                FROM sources
+                WHERE enabled = TRUE
+                ORDER BY name ASC;
+                """
+            )
+            source_rows = cur.fetchall()
+
+            try:
+                cur.execute(
+                    """
+                    SELECT
+                      ranked.source_id,
+                      ranked.created_at,
+                      ranked.feed_ok,
+                      ranked.feed_status,
+                      ranked.feed_bozo,
+                      ranked.feed_error,
+                      ranked.fetch_duration_ms,
+                      ranked.fetched_entries,
+                      ranked.entries_seen,
+                      ranked.inserted_count,
+                      ranked.relevant_count,
+                      ranked.relevant_ratio,
+                      ranked.rn
+                    FROM (
+                      SELECT
+                        m.source_id,
+                        m.created_at,
+                        COALESCE(m.feed_ok, TRUE) AS feed_ok,
+                        m.feed_status,
+                        COALESCE(m.feed_bozo, FALSE) AS feed_bozo,
+                        m.feed_error,
+                        COALESCE(m.fetch_duration_ms, 0) AS fetch_duration_ms,
+                        COALESCE(m.fetched_entries, 0) AS fetched_entries,
+                        m.entries_seen,
+                        m.inserted_count,
+                        m.relevant_count,
+                        m.relevant_ratio,
+                        ROW_NUMBER() OVER (PARTITION BY m.source_id ORDER BY m.id DESC) AS rn
+                      FROM source_ingest_metrics m
+                      WHERE m.created_at >= NOW() - (%s * INTERVAL '1 day')
+                    ) ranked
+                    WHERE ranked.rn <= %s
+                    ORDER BY ranked.source_id ASC, ranked.rn ASC;
+                    """,
+                    (safe_days, safe_runs),
+                )
+                metric_rows = cur.fetchall()
+            except Exception:
+                # Backward-compatible fallback for databases that were not migrated yet.
+                cur.execute(
+                    """
+                    SELECT
+                      ranked.source_id,
+                      ranked.created_at,
+                      TRUE AS feed_ok,
+                      NULL::INT AS feed_status,
+                      FALSE AS feed_bozo,
+                      NULL::TEXT AS feed_error,
+                      0 AS fetch_duration_ms,
+                      ranked.entries_seen AS fetched_entries,
+                      ranked.entries_seen,
+                      ranked.inserted_count,
+                      ranked.relevant_count,
+                      ranked.relevant_ratio,
+                      ranked.rn
+                    FROM (
+                      SELECT
+                        m.source_id,
+                        m.created_at,
+                        m.entries_seen,
+                        m.inserted_count,
+                        m.relevant_count,
+                        m.relevant_ratio,
+                        ROW_NUMBER() OVER (PARTITION BY m.source_id ORDER BY m.id DESC) AS rn
+                      FROM source_ingest_metrics m
+                      WHERE m.created_at >= NOW() - (%s * INTERVAL '1 day')
+                    ) ranked
+                    WHERE ranked.rn <= %s
+                    ORDER BY ranked.source_id ASC, ranked.rn ASC;
+                    """,
+                    (safe_days, safe_runs),
+                )
+                metric_rows = cur.fetchall()
+    except Exception as exc:
+        return {
+            "available": False,
+            "error": str(exc)[:300],
+            "window_days": safe_days,
+            "runs_per_source": safe_runs,
+            "summary": {
+                "total_sources": 0,
+                "unhealthy_sources": 0,
+                "status_counts": [],
+            },
+            "items": [],
+        }
+
+    metrics_by_source: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    for (
+        source_id,
+        created_at,
+        feed_ok,
+        feed_status,
+        feed_bozo,
+        feed_error,
+        fetch_duration_ms,
+        fetched_entries,
+        entries_seen,
+        inserted_count,
+        relevant_count,
+        relevant_ratio,
+        rn,
+    ) in metric_rows:
+        metrics_by_source[int(source_id)].append(
+            {
+                "created_at": created_at,
+                "feed_ok": bool(feed_ok),
+                "feed_status": int(feed_status) if feed_status is not None else None,
+                "feed_bozo": bool(feed_bozo),
+                "feed_error": (feed_error or "").strip() or None,
+                "fetch_duration_ms": int(fetch_duration_ms or 0),
+                "fetched_entries": int(fetched_entries or 0),
+                "entries_seen": int(entries_seen or 0),
+                "inserted_count": int(inserted_count or 0),
+                "relevant_count": int(relevant_count or 0),
+                "relevant_ratio": to_float(relevant_ratio),
+                "rn": int(rn or 0),
+            }
+        )
+
+    now_utc = datetime.now(timezone.utc)
+    items: list[dict[str, Any]] = []
+    status_counter: Counter[str] = Counter()
+
+    for source_id, source_name, source_lang, enabled in source_rows:
+        source_metrics = metrics_by_source.get(int(source_id), [])
+        runs_observed = len(source_metrics)
+
+        avg_seen = (
+            sum(item["entries_seen"] for item in source_metrics) / float(runs_observed)
+            if runs_observed > 0
+            else 0.0
+        )
+        avg_inserted = (
+            sum(item["inserted_count"] for item in source_metrics) / float(runs_observed)
+            if runs_observed > 0
+            else 0.0
+        )
+        avg_ratio = (
+            sum(item["relevant_ratio"] for item in source_metrics) / float(runs_observed)
+            if runs_observed > 0
+            else 0.0
+        )
+        avg_fetch_ms = (
+            sum(item["fetch_duration_ms"] for item in source_metrics) / float(runs_observed)
+            if runs_observed > 0
+            else 0.0
+        )
+        feed_success_pct = (
+            (sum(1 for item in source_metrics if item["feed_ok"]) * 100.0) / float(runs_observed)
+            if runs_observed > 0
+            else 0.0
+        )
+
+        last_run_at = source_metrics[0]["created_at"] if source_metrics else None
+        last_inserted_at = next(
+            (
+                item["created_at"]
+                for item in source_metrics
+                if int(item["inserted_count"]) > 0
+            ),
+            None,
+        )
+        no_new_streak = _streak_from_latest(
+            source_metrics, lambda item: int(item["inserted_count"]) <= 0
+        )
+        fetch_fail_streak = _streak_from_latest(
+            source_metrics, lambda item: not bool(item["feed_ok"])
+        )
+
+        status, reason = _source_health_decision(
+            rows=source_metrics,
+            avg_seen=avg_seen,
+            avg_ratio=avg_ratio,
+            feed_success_pct=feed_success_pct,
+        )
+        status_counter[status] += 1
+
+        hours_since_insert = None
+        if isinstance(last_inserted_at, datetime):
+            hours_since_insert = round(
+                max(0.0, (now_utc - last_inserted_at).total_seconds()) / 3600.0,
+                1,
+            )
+
+        latest_error = next(
+            (item["feed_error"] for item in source_metrics if item.get("feed_error")),
+            None,
+        )
+        latest_status = next(
+            (item["feed_status"] for item in source_metrics if item.get("feed_status")),
+            None,
+        )
+
+        items.append(
+            {
+                "source_id": int(source_id),
+                "source_name": source_name,
+                "lang": source_lang,
+                "enabled": bool(enabled),
+                "status": status,
+                "status_reason": reason,
+                "runs_observed": runs_observed,
+                "feed_success_pct": round(feed_success_pct, 1),
+                "avg_entries_seen": round(avg_seen, 2),
+                "avg_inserted": round(avg_inserted, 2),
+                "avg_relevant_ratio": round(avg_ratio, 4),
+                "avg_fetch_ms": round(avg_fetch_ms, 1),
+                "no_new_streak": no_new_streak,
+                "fetch_fail_streak": fetch_fail_streak,
+                "last_run_at": dt_to_iso(last_run_at),
+                "last_inserted_at": dt_to_iso(last_inserted_at),
+                "hours_since_last_insert": hours_since_insert,
+                "last_feed_status": int(latest_status) if latest_status is not None else None,
+                "last_feed_error": latest_error,
+            }
+        )
+
+    items.sort(
+        key=lambda item: (
+            SOURCE_HEALTH_RANK.get(item["status"], 99),
+            -int(item["fetch_fail_streak"]),
+            -int(item["no_new_streak"]),
+            item.get("source_name") or "",
+        )
+    )
+
+    status_counts = [
+        {"status": status, "count": int(count)}
+        for status, count in sorted(
+            status_counter.items(), key=lambda pair: SOURCE_HEALTH_RANK.get(pair[0], 99)
+        )
+    ]
+    unhealthy_sources = sum(
+        count
+        for status, count in status_counter.items()
+        if status not in {"healthy"}
+    )
+
+    return {
+        "available": True,
+        "error": None,
+        "window_days": safe_days,
+        "runs_per_source": safe_runs,
+        "summary": {
+            "total_sources": len(source_rows),
+            "unhealthy_sources": int(unhealthy_sources),
+            "status_counts": status_counts,
+        },
+        "items": items[:safe_limit],
+    }
 
 
 def fetch_ops_summary(
@@ -1426,6 +1781,11 @@ def build_dashboard(
     sources = build_sources(rows, limit=source_limit)
     timeline = build_timeline(rows, days=window_days)
     ops = fetch_ops_summary(days=min(14, window_days), run_limit=12, anomaly_limit=25)
+    source_health = fetch_source_health(
+        days=min(30, max(7, window_days)),
+        runs_per_source=12,
+        limit=120,
+    )
 
     return {
         "generated_at": dt_to_iso(datetime.now(timezone.utc)),
@@ -1437,6 +1797,7 @@ def build_dashboard(
         "sources": sources,
         "timeline": timeline,
         "ops": ops,
+        "source_health": source_health,
     }
 
 
@@ -1470,80 +1831,6 @@ def dashboard(
     )
 
 
-@app.get("/overview")
-def overview(
-    days: int = Query(7, ge=1, le=90),
-    lang: str = Query("all", pattern="^(all|en|he|ar)$"),
-):
-    data = build_dashboard(days=days, lang=lang, story_limit=6, per_story=4, source_limit=20)
-    return data["overview"]
-
-
-@app.get("/stories")
-def stories(
-    days: int = Query(7, ge=1, le=90),
-    lang: str = Query("all", pattern="^(all|en|he|ar)$"),
-    limit: int = Query(8, ge=1, le=20),
-    per_story: int = Query(5, ge=1, le=12),
-):
-    data = build_dashboard(
-        days=days,
-        lang=lang,
-        story_limit=limit,
-        per_story=per_story,
-        source_limit=20,
-    )
-    return {
-        "generated_at": data["generated_at"],
-        "days": data["days"],
-        "lang": data["lang_applied"],
-        "stories": data["stories"],
-    }
-
-
-@app.get("/sources")
-def sources(
-    days: int = Query(30, ge=1, le=90),
-    lang: str = Query("all", pattern="^(all|en|he|ar)$"),
-    limit: int = Query(20, ge=1, le=100),
-):
-    data = build_dashboard(days=days, lang=lang, story_limit=6, per_story=4, source_limit=limit)
-    return {
-        "generated_at": data["generated_at"],
-        "days": data["days"],
-        "lang": data["lang_applied"],
-        "sources": data["sources"],
-    }
-
-
-@app.get("/timeline")
-def timeline(
-    days: int = Query(30, ge=1, le=90),
-    lang: str = Query("all", pattern="^(all|en|he|ar)$"),
-):
-    data = build_dashboard(days=days, lang=lang, story_limit=6, per_story=4, source_limit=20)
-    return {
-        "generated_at": data["generated_at"],
-        "days": data["days"],
-        "lang": data["lang_applied"],
-        "timeline": data["timeline"],
-    }
-
-
-@app.get("/stats")
-def stats(
-    days: int = Query(7, ge=1, le=90),
-    lang: str = Query("all", pattern="^(all|en|he|ar)$"),
-):
-    data = build_dashboard(days=days, lang=lang, story_limit=6, per_story=4, source_limit=20)
-    return {
-        "now_utc": data["generated_at"],
-        "focus": "Israel",
-        "window_days": data["days"],
-        "overview": data["overview"],
-    }
-
-
 @app.get("/ops/summary")
 def ops_summary(
     days: int = Query(7, ge=1, le=90),
@@ -1553,41 +1840,14 @@ def ops_summary(
     return fetch_ops_summary(days=days, run_limit=run_limit, anomaly_limit=anomaly_limit)
 
 
-@app.get("/ops/runs")
-def ops_runs(limit: int = Query(20, ge=1, le=200)):
-    summary = fetch_ops_summary(days=30, run_limit=limit, anomaly_limit=1)
-    return {
-        "available": summary["available"],
-        "error": summary["error"],
-        "latest_run": summary["latest_run"],
-        "recent_runs": summary["recent_runs"],
-    }
-
-
-@app.get("/ops/anomalies")
-def ops_anomalies(
-    days: int = Query(7, ge=1, le=90),
-    limit: int = Query(50, ge=1, le=300),
+@app.get("/ops/source-health")
+def ops_source_health(
+    days: int = Query(14, ge=1, le=90),
+    runs_per_source: int = Query(12, ge=3, le=30),
+    limit: int = Query(120, ge=1, le=500),
 ):
-    summary = fetch_ops_summary(days=days, run_limit=1, anomaly_limit=limit)
-    return {
-        "available": summary["available"],
-        "error": summary["error"],
-        "severity_counts": summary["severity_counts"],
-        "top_anomaly_sources": summary["top_anomaly_sources"],
-        "top_anomaly_types": summary["top_anomaly_types"],
-        "recent_anomalies": summary["recent_anomalies"],
-    }
-
-
-@app.get("/ops/kpis")
-def ops_kpis(days: int = Query(7, ge=1, le=90)):
-    summary = fetch_ops_summary(days=days, run_limit=1, anomaly_limit=1)
-    return {
-        "available": summary["available"],
-        "error": summary["error"],
-        "kpis": summary["kpis"],
-        "latest_run": summary["latest_run"],
-        "severity_counts": summary["severity_counts"],
-        "top_anomaly_sources": summary["top_anomaly_sources"],
-    }
+    return fetch_source_health(
+        days=days,
+        runs_per_source=runs_per_source,
+        limit=limit,
+    )

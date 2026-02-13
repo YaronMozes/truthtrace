@@ -17,6 +17,8 @@ const opsKpiRowEl = document.getElementById("opsKpiRow");
 const runsBodyEl = document.getElementById("runsBody");
 const anomalySummaryEl = document.getElementById("anomalySummary");
 const anomaliesListEl = document.getElementById("anomaliesList");
+const sourceHealthSummaryEl = document.getElementById("sourceHealthSummary");
+const sourceHealthListEl = document.getElementById("sourceHealthList");
 
 function clearChildren(el) {
   while (el.firstChild) el.removeChild(el.firstChild);
@@ -54,6 +56,18 @@ function formatDateIL(isoDate) {
 function languageLabel(code) {
   const labels = { en: "EN", he: "HE", ar: "AR" };
   return labels[code] || code || "-";
+}
+
+function healthLabel(status) {
+  const labels = {
+    healthy: "Healthy",
+    low_relevance: "Low relevance",
+    no_data: "No data",
+    degraded: "Degraded",
+    stale: "Stale",
+    down: "Down",
+  };
+  return labels[status] || status || "Unknown";
 }
 
 function isRtlLang(code) {
@@ -186,13 +200,45 @@ function renderStories(stories, windowDays) {
       item.appendChild(itemTop);
 
       const snippetText = (perspective.snippet || "").trim();
+      const snippetFullText = (perspective.snippet_full || snippetText).trim();
+      const snippetTruncated = Boolean(
+        perspective.snippet_truncated &&
+        snippetText &&
+        snippetFullText &&
+        snippetFullText !== snippetText,
+      );
       const titleText = (perspective.title || "").trim().toLowerCase();
       if (snippetText && snippetText.toLowerCase() !== titleText) {
         const snippet = document.createElement("p");
         snippet.className = "perspective-snippet";
         snippet.dir = textDir(snippetText, perspectiveRtl ? "rtl" : "ltr");
         snippet.classList.toggle("rtl-text", snippet.dir === "rtl");
-        snippet.textContent = snippetText;
+        if (snippetTruncated) {
+          const snippetTextSpan = document.createElement("span");
+          snippetTextSpan.className = "snippet-text";
+          snippetTextSpan.textContent = snippetText;
+          snippet.appendChild(snippetTextSpan);
+
+          snippet.appendChild(document.createTextNode(" "));
+          const toggle = document.createElement("button");
+          toggle.type = "button";
+          toggle.className = "snippet-toggle";
+          toggle.textContent = "Show more";
+
+          let expanded = false;
+          toggle.addEventListener("click", () => {
+            expanded = !expanded;
+            snippetTextSpan.textContent = expanded ? snippetFullText : snippetText;
+            snippet.classList.toggle("expanded", expanded);
+            snippet.dir = textDir(snippetTextSpan.textContent, perspectiveRtl ? "rtl" : "ltr");
+            snippet.classList.toggle("rtl-text", snippet.dir === "rtl");
+            toggle.textContent = expanded ? "Show less" : "Show more";
+          });
+          snippet.appendChild(toggle);
+        } else {
+          snippet.textContent = snippetText;
+        }
+
         item.appendChild(snippet);
       }
 
@@ -400,6 +446,64 @@ function renderOps(ops) {
   }
 }
 
+function renderSourceHealth(sourceHealth) {
+  clearChildren(sourceHealthListEl);
+
+  if (!sourceHealth || !sourceHealth.available) {
+    sourceHealthSummaryEl.textContent = "Source health is not available yet.";
+    return;
+  }
+
+  const summary = sourceHealth.summary || {};
+  const statusCounts = (summary.status_counts || [])
+    .map((entry) => `${healthLabel(entry.status)}: ${entry.count}`)
+    .join(" | ");
+  sourceHealthSummaryEl.textContent =
+    `${summary.unhealthy_sources || 0} unhealthy / ${summary.total_sources || 0} enabled sources` +
+    (statusCounts ? ` | ${statusCounts}` : "");
+
+  const items = (sourceHealth.items || [])
+    .filter((item) => item.status !== "healthy")
+    .slice(0, 10);
+
+  if (!items.length) {
+    const li = document.createElement("li");
+    li.className = "anomaly-item health-item status-healthy";
+    li.textContent = "All enabled sources are currently healthy.";
+    sourceHealthListEl.appendChild(li);
+    return;
+  }
+
+  items.forEach((item) => {
+    const li = document.createElement("li");
+    li.className = `anomaly-item health-item status-${item.status || "unknown"}`;
+
+    const head = document.createElement("div");
+    head.className = "anomaly-head";
+    const insertAge = Number.isFinite(item.hours_since_last_insert)
+      ? `${item.hours_since_last_insert}h since insert`
+      : "no insert in window";
+    head.textContent =
+      `${healthLabel(item.status).toUpperCase()} | ${item.source_name} (${languageLabel(item.lang)}) | ${insertAge}`;
+    li.appendChild(head);
+
+    const body = document.createElement("div");
+    body.className = "anomaly-body";
+    body.textContent = item.status_reason || "Source health warning.";
+    li.appendChild(body);
+
+    const detail = document.createElement("div");
+    detail.className = "anomaly-head";
+    detail.textContent =
+      `runs ${item.runs_observed || 0} | feed ok ${item.feed_success_pct || 0}% | ` +
+      `avg seen ${item.avg_entries_seen || 0} | avg inserted ${item.avg_inserted || 0} | ` +
+      `no-new streak ${item.no_new_streak || 0}`;
+    li.appendChild(detail);
+
+    sourceHealthListEl.appendChild(li);
+  });
+}
+
 async function loadDashboard() {
   const lang = langFilterEl.value;
   const days = daysFilterEl.value;
@@ -418,6 +522,7 @@ async function loadDashboard() {
     renderSources(data.sources || []);
     renderTimeline(data.timeline || []);
     renderOps(data.ops || {});
+    renderSourceHealth(data.source_health || {});
 
     const removed = Number(data?.overview?.duplicates_removed || 0);
     const dedupeText = removed > 0 ? ` Removed ${removed} duplicate feed items.` : "";
@@ -427,6 +532,8 @@ async function loadDashboard() {
     );
   } catch (error) {
     setStatus(`Could not load dashboard: ${error.message}`, "error");
+    sourceHealthSummaryEl.textContent = "Source health is not available yet.";
+    clearChildren(sourceHealthListEl);
   } finally {
     refreshBtnEl.disabled = false;
   }

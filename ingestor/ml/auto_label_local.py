@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 
 from ingestor.ml.common import ensure_dir, read_jsonl, write_json, write_jsonl
@@ -95,7 +94,7 @@ def main() -> None:
         if isinstance(results, dict):
             results = [results]
 
-        for item, result in zip(chunk, results):
+        for item, result in zip(chunk, results, strict=False):
             labels = [str(x) for x in result.get("labels", [])]
             scores = [float(x) for x in result.get("scores", [])]
             if not labels or not scores:
@@ -140,4 +139,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

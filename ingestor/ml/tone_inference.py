@@ -59,7 +59,11 @@ def _load_model() -> Any:
 
     try:
         device = "cpu"
-        if (os.getenv("TONE_MODEL_DEVICE") or "").strip().lower() in {"cuda", "gpu"} and torch.cuda.is_available():
+        wants_gpu = (os.getenv("TONE_MODEL_DEVICE") or "").strip().lower() in {
+            "cuda",
+            "gpu",
+        }
+        if wants_gpu and torch.cuda.is_available():
             device = "cuda"
         tokenizer = AutoTokenizer.from_pretrained(model_dir)
         model = AutoModelForSequenceClassification.from_pretrained(model_dir)
@@ -134,5 +138,8 @@ def predict_tone_model(title: str, summary: str, lang: str) -> dict[str, Any] | 
         "raw_label": raw_label,
         "confidence": round(top_score, 6),
         "margin": round(top_score - second_score, 6),
-        "scores": {normalize_tone_label(str(id2label.get(i, f"LABEL_{i}"))): round(float(score), 6) for i, score in enumerate(probs)},
+        "scores": {
+            normalize_tone_label(str(id2label.get(i, f"LABEL_{i}"))): round(float(score), 6)
+            for i, score in enumerate(probs)
+        },
     }

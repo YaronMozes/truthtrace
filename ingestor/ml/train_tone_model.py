@@ -139,9 +139,12 @@ def compute_macro_metrics(predictions: np.ndarray, labels: np.ndarray) -> dict[s
     return out
 
 
-def per_lang_metrics(rows: list[dict[str, Any]], predictions: list[int]) -> dict[str, dict[str, float]]:
+def per_lang_metrics(
+    rows: list[dict[str, Any]],
+    predictions: list[int],
+) -> dict[str, dict[str, float]]:
     buckets: dict[str, list[tuple[int, int]]] = {}
-    for row, pred in zip(rows, predictions):
+    for row, pred in zip(rows, predictions, strict=False):
         lang = row["lang"]
         buckets.setdefault(lang, []).append((pred, int(row["label_id"])))
 
@@ -175,7 +178,7 @@ class BalancedWeightedTrainer(WeightedTrainer):
         if not hasattr(self.train_dataset, "rows"):
             return super().get_train_dataloader()
 
-        rows = getattr(self.train_dataset, "rows")
+        rows = self.train_dataset.rows
         labels = [int(row["label_id"]) for row in rows]
         counts = Counter(labels)
         sample_weights = [1.0 / float(counts.get(label, 1)) for label in labels]
@@ -315,7 +318,10 @@ def main() -> None:
         },
     }
     write_json(out_dir / "metrics.json", metrics_payload)
-    write_json(out_dir / "labels.json", {"labels": LABELS, "label2id": LABEL2ID, "id2label": ID2LABEL})
+    write_json(
+        out_dir / "labels.json",
+        {"labels": LABELS, "label2id": LABEL2ID, "id2label": ID2LABEL},
+    )
 
     print(f"model_saved={out_dir}")
     print(f"test_macro_f1={test_metrics['macro_f1']}")

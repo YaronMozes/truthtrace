@@ -47,7 +47,10 @@ def parse_args() -> argparse.Namespace:
         "--neutral-uncertain-margin-max",
         type=float,
         default=0.18,
-        help="Treat model output as uncertain-neutral when top-vs-second margin is at most this value.",
+        help=(
+            "Treat model output as uncertain-neutral when top-vs-second margin is "
+            "at most this value."
+        ),
     )
     ap.add_argument(
         "--neutral-to-polar-ratio",
@@ -132,30 +135,53 @@ def main() -> None:
         agreement = ml_label == rule_tone
         lang = str(record.get("lang") or "en")
 
-        def push_row(label: str, label_source: str) -> None:
+        def push_row(
+            label: str,
+            label_source: str,
+            *,
+            row_raw_id: int,
+            row_lang: str,
+            row_rule_tone: str,
+            row_rule_score: float,
+            row_agreement: bool,
+            row_conf: float,
+            row_margin: float,
+            row_record: dict,
+        ) -> None:
             row_out = {
-                "raw_id": raw_id,
-                "lang": lang,
+                "raw_id": row_raw_id,
+                "lang": row_lang,
                 "label": label,
                 "label_source": label_source,
-                "rule_label": rule_tone,
-                "rule_score": rule_score,
-                "agreement": agreement,
-                "ml_confidence": conf,
-                "ml_margin": margin,
-                "source": record.get("source"),
-                "title": record.get("title"),
-                "summary": record.get("summary"),
-                "url": record.get("url"),
-                "published_at": record.get("published_at"),
-                "text": record.get("text"),
-                "dedupe_key": norm_key(record),
+                "rule_label": row_rule_tone,
+                "rule_score": row_rule_score,
+                "agreement": row_agreement,
+                "ml_confidence": row_conf,
+                "ml_margin": row_margin,
+                "source": row_record.get("source"),
+                "title": row_record.get("title"),
+                "summary": row_record.get("summary"),
+                "url": row_record.get("url"),
+                "published_at": row_record.get("published_at"),
+                "text": row_record.get("text"),
+                "dedupe_key": norm_key(row_record),
             }
-            bucket_rows[(lang, label)].append(row_out)
+            bucket_rows[(row_lang, label)].append(row_out)
 
         use_ml = conf >= float(args.min_conf) and margin >= float(args.min_margin)
         if use_ml and (agreement or conf >= float(args.high_conf_override)):
-            push_row(ml_label, "ml")
+            push_row(
+                ml_label,
+                "ml",
+                row_raw_id=raw_id,
+                row_lang=lang,
+                row_rule_tone=rule_tone,
+                row_rule_score=rule_score,
+                row_agreement=agreement,
+                row_conf=conf,
+                row_margin=margin,
+                row_record=record,
+            )
             stats["kept_ml"] += 1
         else:
             if conf < float(args.min_conf) or margin < float(args.min_margin):
@@ -172,7 +198,18 @@ def main() -> None:
             and abs(rule_score) <= float(args.rule_neutral_max_abs_score)
             and (ml_label == "neutral" or neutral_conf_ok or neutral_margin_ok)
         ):
-            push_row("neutral", "rule_neutral")
+            push_row(
+                "neutral",
+                "rule_neutral",
+                row_raw_id=raw_id,
+                row_lang=lang,
+                row_rule_tone=rule_tone,
+                row_rule_score=rule_score,
+                row_agreement=agreement,
+                row_conf=conf,
+                row_margin=margin,
+                row_record=record,
+            )
             stats["rule_neutral_added"] += 1
         elif rule_tone == "neutral":
             stats["rule_neutral_drop"] += 1

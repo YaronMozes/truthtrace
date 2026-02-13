@@ -91,7 +91,10 @@ def fetch_rows(days: int, limit: int) -> list[dict[str, Any]]:
     return out
 
 
-def build_report(rows: list[dict[str, Any]], sample_per_bucket: int) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+def build_report(
+    rows: list[dict[str, Any]],
+    sample_per_bucket: int,
+) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     tone_counts = Counter()
     lang_counts = Counter()
     tone_by_lang: dict[str, Counter[str]] = defaultdict(Counter)
@@ -167,4 +170,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-

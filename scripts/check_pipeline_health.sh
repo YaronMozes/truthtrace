@@ -6,7 +6,7 @@ STRICT="${STRICT:-0}"
 MIN_SUCCESS_RATE="${MIN_SUCCESS_RATE:-70}"
 MAX_AVG_ANOMALIES="${MAX_AVG_ANOMALIES:-25}"
 
-payload="$(curl -fsS "${BASE_URL}/ops/summary?days=7&run_limit=5&anomaly_limit=5" || true)"
+payload="$(curl -fsS -4 "${BASE_URL}/ops/summary?days=7&run_limit=5&anomaly_limit=5" || true)"
 if [[ -z "${payload}" ]]; then
   echo "could not reach ${BASE_URL}"
   exit 1

@@ -16,16 +16,15 @@ The pipeline supports 3 languages (`en`, `he`, `ar`) and produces:
   - run log table: `pipeline_runs`
   - per-source run metrics: `source_ingest_metrics`
   - anomaly events: `pipeline_anomalies`
+  - feed diagnostics (`feed_ok`, `feed_status`, parse warnings, fetch latency)
 - **Anomaly detection**:
   - source volume drops/spikes
   - no-new-items detection
+  - consecutive feed failures / stale-source streaks
   - relevance ratio drops/spikes
 - **Containerized runtime**:
   - Docker Compose local stack
   - continuous collector service
-- **Kubernetes path**:
-  - API deployment + service
-  - collector `CronJob` (15-minute schedule)
 - **CI/CD checks**:
   - lint, tests, compose validation, image builds
 
@@ -34,9 +33,20 @@ The pipeline supports 3 languages (`en`, `he`, `ar`) and produces:
 - `ingestor/main.py`: RSS ingestion + Israel analysis + run/anomaly tracking
 - `api/main.py`: dashboard + operations APIs
 - `api/static/`: monitoring UI
-- `db/init.sql`: schema
+- `db/init.sql`: single source-of-truth schema (used by Postgres init and ingestor schema ensure step)
 - `sources/sources.yaml`: expanded source registry in 3 languages
-- `k8s/`: optional Kubernetes manifests
+
+## What Is Core Vs Optional
+
+Core runtime path (used continuously):
+- `collector` + `ingestor/main.py`
+- `api/main.py` `GET /dashboard`
+- `api/static/*` dashboard UI
+
+Optional but intentional modules:
+- `ingestor/ml/*` and `scripts/run_local_ml_pipeline.sh` (training/benchmark workflow)
+- Ops-only scripts: `scripts/check_pipeline_health.sh`, `scripts/check_source_health.sh`
+- Ops API endpoints (`/ops/summary`, `/ops/source-health`) used by monitoring scripts and automation
 
 ## Quick Start
 
@@ -79,16 +89,10 @@ docker compose run --rm ingestor python -u /app/ingestor/main.py --max-entries-p
 Core analytics:
 - `GET /health`
 - `GET /dashboard?days=7&lang=all|en|he|ar`
-- `GET /overview?days=7&lang=all|en|he|ar`
-- `GET /stories?days=7&lang=all|en|he|ar&limit=8&per_story=5`
-- `GET /sources?days=30&lang=all|en|he|ar&limit=20`
-- `GET /timeline?days=30&lang=all|en|he|ar`
 
 Ops/monitoring:
 - `GET /ops/summary?days=7&run_limit=12&anomaly_limit=25`
-- `GET /ops/runs?limit=20`
-- `GET /ops/anomalies?days=7&limit=50`
-- `GET /ops/kpis?days=7`
+- `GET /ops/source-health?days=14&runs_per_source=12&limit=120`
 
 ## Linux Ops Script
 
@@ -106,15 +110,13 @@ Strict mode (exit non-zero if SLA-like thresholds are violated):
 STRICT=1 MIN_SUCCESS_RATE=80 MAX_AVG_ANOMALIES=10 ./scripts/check_pipeline_health.sh
 ```
 
-## Kubernetes (Optional)
-
-Use manifests in `k8s/`:
+Source health check (find down/stale/low-yield feeds):
 
 ```bash
-kubectl apply -k k8s
+./scripts/check_source_health.sh
+# strict gate
+STRICT=1 MAX_UNHEALTHY_PCT=40 MAX_DOWN_SOURCES=3 ./scripts/check_source_health.sh
 ```
-
-See `k8s/README.md` for required secret and verification commands.
 
 ## Notes
 

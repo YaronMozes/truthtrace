@@ -68,7 +68,11 @@ def main() -> None:
             updates: list[tuple[Any, ...]] = []
             for raw_id, lang, old_tone, old_tone_score, title, summary in rows:
                 rule_tone, rule_score = classify_tone(title or "", summary or "", lang or "en")
-                model_pred = predict_tone_model(title=title or "", summary=summary or "", lang=lang or "en")
+                model_pred = predict_tone_model(
+                    title=title or "",
+                    summary=summary or "",
+                    lang=lang or "en",
+                )
                 model_label = model_pred.get("label") if model_pred else None
                 model_conf = float(model_pred.get("confidence")) if model_pred else None
                 model_margin = float(model_pred.get("margin")) if model_pred else None

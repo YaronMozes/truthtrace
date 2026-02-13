@@ -4,6 +4,8 @@ import json
 import os
 import re
 from datetime import datetime, timezone
+from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 import feedparser
@@ -51,132 +53,6 @@ def env_float(name: str, default: float) -> float:
 TONE_MODEL_MIN_CONFIDENCE = env_float("TONE_MODEL_MIN_CONFIDENCE", 0.76)
 TONE_MODEL_MIN_MARGIN = env_float("TONE_MODEL_MIN_MARGIN", 0.18)
 
-SCHEMA_SQL = """
-CREATE TABLE IF NOT EXISTS sources (
-  id SERIAL PRIMARY KEY,
-  name TEXT UNIQUE NOT NULL,
-  lang TEXT NOT NULL CHECK (lang IN ('en', 'he', 'ar')),
-  rss_url TEXT NOT NULL,
-  enabled BOOLEAN NOT NULL DEFAULT TRUE,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE TABLE IF NOT EXISTS articles_raw (
-  id BIGSERIAL PRIMARY KEY,
-  source_id INT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-  url TEXT NOT NULL,
-  title TEXT,
-  published_at TIMESTAMPTZ,
-  fetched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  summary TEXT,
-  raw_entry JSONB NOT NULL,
-  UNIQUE (source_id, url)
-);
-
-CREATE INDEX IF NOT EXISTS idx_articles_raw_source ON articles_raw(source_id);
-CREATE INDEX IF NOT EXISTS idx_articles_raw_published_at ON articles_raw(published_at);
-CREATE INDEX IF NOT EXISTS idx_articles_raw_fetched_at ON articles_raw(fetched_at);
-
-CREATE TABLE IF NOT EXISTS israel_article_analysis (
-  raw_id BIGINT PRIMARY KEY REFERENCES articles_raw(id) ON DELETE CASCADE,
-  source_id INT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-  lang TEXT NOT NULL CHECK (lang IN ('en', 'he', 'ar')),
-  is_relevant BOOLEAN NOT NULL,
-  relevance_score DOUBLE PRECISION NOT NULL DEFAULT 0,
-  matched_terms TEXT[] NOT NULL DEFAULT '{}',
-  frame TEXT NOT NULL CHECK (
-    frame IN (
-      'security',
-      'diplomacy',
-      'domestic',
-      'humanitarian',
-      'legal',
-      'economy',
-      'mixed'
-    )
-  ),
-  frame_scores JSONB NOT NULL DEFAULT '{}'::jsonb,
-  tone_rule TEXT NOT NULL CHECK (tone_rule IN ('supportive', 'neutral', 'critical')),
-  tone_rule_score DOUBLE PRECISION NOT NULL DEFAULT 0,
-  tone_model TEXT,
-  tone_model_score DOUBLE PRECISION,
-  tone_model_margin DOUBLE PRECISION,
-  tone_final_source TEXT NOT NULL DEFAULT 'rule' CHECK (tone_final_source IN ('rule', 'model')),
-  tone TEXT NOT NULL CHECK (tone IN ('supportive', 'neutral', 'critical')),
-  tone_score DOUBLE PRECISION NOT NULL DEFAULT 0,
-  top_terms TEXT[] NOT NULL DEFAULT '{}',
-  snippet TEXT,
-  analyzed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_israel_analysis_relevance
-ON israel_article_analysis(is_relevant, relevance_score DESC);
-CREATE INDEX IF NOT EXISTS idx_israel_analysis_source_lang
-ON israel_article_analysis(source_id, lang);
-CREATE INDEX IF NOT EXISTS idx_israel_analysis_frame ON israel_article_analysis(frame);
-CREATE INDEX IF NOT EXISTS idx_israel_analysis_tone ON israel_article_analysis(tone);
-CREATE INDEX IF NOT EXISTS idx_israel_analysis_tone_final_source
-ON israel_article_analysis(tone_final_source);
-CREATE INDEX IF NOT EXISTS idx_israel_analysis_analyzed_at
-ON israel_article_analysis(analyzed_at DESC);
-
-CREATE TABLE IF NOT EXISTS pipeline_runs (
-  id BIGSERIAL PRIMARY KEY,
-  started_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  ended_at TIMESTAMPTZ,
-  status TEXT NOT NULL CHECK (status IN ('running', 'success', 'failed')),
-  max_entries_per_source INT NOT NULL,
-  sources_configured INT NOT NULL,
-  entries_seen INT NOT NULL DEFAULT 0,
-  inserted_new INT NOT NULL DEFAULT 0,
-  relevant_flagged INT NOT NULL DEFAULT 0,
-  anomalies_count INT NOT NULL DEFAULT 0,
-  error_summary TEXT
-);
-
-CREATE INDEX IF NOT EXISTS idx_pipeline_runs_started_at ON pipeline_runs(started_at DESC);
-CREATE INDEX IF NOT EXISTS idx_pipeline_runs_status ON pipeline_runs(status);
-
-CREATE TABLE IF NOT EXISTS source_ingest_metrics (
-  id BIGSERIAL PRIMARY KEY,
-  run_id BIGINT NOT NULL REFERENCES pipeline_runs(id) ON DELETE CASCADE,
-  source_id INT NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
-  source_name TEXT NOT NULL,
-  lang TEXT NOT NULL CHECK (lang IN ('en', 'he', 'ar')),
-  entries_seen INT NOT NULL DEFAULT 0,
-  inserted_count INT NOT NULL DEFAULT 0,
-  relevant_count INT NOT NULL DEFAULT 0,
-  relevant_ratio DOUBLE PRECISION NOT NULL DEFAULT 0,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_source_ingest_metrics_run_id
-ON source_ingest_metrics(run_id);
-CREATE INDEX IF NOT EXISTS idx_source_ingest_metrics_source_id
-ON source_ingest_metrics(source_id);
-CREATE INDEX IF NOT EXISTS idx_source_ingest_metrics_created_at
-ON source_ingest_metrics(created_at DESC);
-
-CREATE TABLE IF NOT EXISTS pipeline_anomalies (
-  id BIGSERIAL PRIMARY KEY,
-  run_id BIGINT NOT NULL REFERENCES pipeline_runs(id) ON DELETE CASCADE,
-  source_id INT REFERENCES sources(id) ON DELETE SET NULL,
-  source_name TEXT,
-  anomaly_type TEXT NOT NULL,
-  severity TEXT NOT NULL CHECK (severity IN ('info', 'warn', 'high')),
-  message TEXT NOT NULL,
-  details JSONB NOT NULL DEFAULT '{}'::jsonb,
-  detected_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
-CREATE INDEX IF NOT EXISTS idx_pipeline_anomalies_run_id
-ON pipeline_anomalies(run_id);
-CREATE INDEX IF NOT EXISTS idx_pipeline_anomalies_detected_at
-ON pipeline_anomalies(detected_at DESC);
-CREATE INDEX IF NOT EXISTS idx_pipeline_anomalies_severity
-ON pipeline_anomalies(severity);
-"""
-
 
 def env(name: str) -> str:
     value = os.getenv(name)
@@ -201,9 +77,55 @@ def clean_text(value: str | None) -> str:
     return compact.strip()
 
 
+def safe_int(value: Any, default: int = 0) -> int:
+    try:
+        if value is None:
+            return default
+        return int(value)
+    except Exception:
+        return default
+
+
+def normalize_error_text(value: Any, max_len: int = 280) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    compact = " ".join(text.split())
+    if len(compact) <= max_len:
+        return compact
+    return compact[: max_len - 3].rstrip() + "..."
+
+
+def load_schema_sql() -> str:
+    configured_path = (os.getenv("DB_SCHEMA_SQL_PATH") or "").strip()
+    candidate_paths: list[Path] = []
+    if configured_path:
+        candidate_paths.append(Path(configured_path))
+
+    # Local repo path and in-container path.
+    candidate_paths.append(Path(__file__).resolve().parents[1] / "db" / "init.sql")
+    candidate_paths.append(Path("/app/db/init.sql"))
+
+    seen: set[str] = set()
+    for path in candidate_paths:
+        path_key = str(path)
+        if path_key in seen:
+            continue
+        seen.add(path_key)
+        if not path.exists():
+            continue
+        return path.read_text(encoding="utf-8")
+
+    options = ", ".join(sorted(seen))
+    raise RuntimeError(
+        "Could not locate database schema SQL. "
+        f"Tried: {options}. Set DB_SCHEMA_SQL_PATH if needed."
+    )
+
+
 def ensure_schema(conn) -> None:
     with conn.cursor() as cur:
-        cur.execute(SCHEMA_SQL)
+        cur.execute(load_schema_sql())
         cur.execute(
             """
             ALTER TABLE israel_article_analysis
@@ -232,6 +154,17 @@ def ensure_schema(conn) -> None:
             """
             CREATE INDEX IF NOT EXISTS idx_israel_analysis_tone_final_source
             ON israel_article_analysis(tone_final_source);
+            """
+        )
+        cur.execute(
+            """
+            ALTER TABLE source_ingest_metrics
+              ADD COLUMN IF NOT EXISTS feed_ok BOOLEAN NOT NULL DEFAULT TRUE,
+              ADD COLUMN IF NOT EXISTS feed_status INT,
+              ADD COLUMN IF NOT EXISTS feed_bozo BOOLEAN NOT NULL DEFAULT FALSE,
+              ADD COLUMN IF NOT EXISTS feed_error TEXT,
+              ADD COLUMN IF NOT EXISTS fetch_duration_ms INT NOT NULL DEFAULT 0,
+              ADD COLUMN IF NOT EXISTS fetched_entries INT NOT NULL DEFAULT 0;
             """
         )
 
@@ -423,18 +356,34 @@ def record_source_metrics(cur, run_id: int, source_stats: list[dict[str, Any]]) 
               source_id,
               source_name,
               lang,
+              feed_ok,
+              feed_status,
+              feed_bozo,
+              feed_error,
+              fetch_duration_ms,
+              fetched_entries,
               entries_seen,
               inserted_count,
               relevant_count,
               relevant_ratio
             )
-            VALUES (%s, %s, %s, %s, %s, %s, %s, %s);
+            VALUES (
+              %s, %s, %s, %s,
+              %s, %s, %s, %s, %s, %s,
+              %s, %s, %s, %s
+            );
             """,
             (
                 run_id,
                 int(stat["source_id"]),
                 str(stat["name"]),
                 str(stat["lang"]),
+                bool(stat.get("feed_ok", True)),
+                safe_int(stat.get("feed_status"), default=0) or None,
+                bool(stat.get("feed_bozo", False)),
+                normalize_error_text(stat.get("feed_error")),
+                max(0, safe_int(stat.get("fetch_duration_ms"), default=0)),
+                max(0, safe_int(stat.get("fetched_entries"), default=0)),
                 seen,
                 int(stat["inserted"]),
                 relevant,
@@ -466,6 +415,46 @@ def source_baseline(cur, source_id: int, run_id: int) -> tuple[float, float, flo
     return float(avg_seen or 0.0), float(avg_ratio or 0.0), float(avg_inserted or 0.0)
 
 
+def consecutive_no_new_streak(cur, source_id: int, lookback: int = 12) -> int:
+    cur.execute(
+        """
+        SELECT inserted_count
+        FROM source_ingest_metrics
+        WHERE source_id = %s
+        ORDER BY id DESC
+        LIMIT %s;
+        """,
+        (source_id, max(1, int(lookback))),
+    )
+    rows = cur.fetchall()
+    streak = 0
+    for (inserted_count,) in rows:
+        if int(inserted_count or 0) > 0:
+            break
+        streak += 1
+    return streak
+
+
+def consecutive_feed_fail_streak(cur, source_id: int, lookback: int = 8) -> int:
+    cur.execute(
+        """
+        SELECT feed_ok
+        FROM source_ingest_metrics
+        WHERE source_id = %s
+        ORDER BY id DESC
+        LIMIT %s;
+        """,
+        (source_id, max(1, int(lookback))),
+    )
+    rows = cur.fetchall()
+    streak = 0
+    for (feed_ok,) in rows:
+        if bool(feed_ok):
+            break
+        streak += 1
+    return streak
+
+
 def detect_anomalies(
     cur,
     *,
@@ -481,10 +470,32 @@ def detect_anomalies(
         seen = int(stat["seen"])
         inserted = int(stat["inserted"])
         relevant = int(stat["relevant"])
+        fetched_entries = max(0, safe_int(stat.get("fetched_entries"), default=0))
+        feed_ok = bool(stat.get("feed_ok", True))
+        feed_status = safe_int(stat.get("feed_status"), default=0) or None
+        feed_bozo = bool(stat.get("feed_bozo", False))
+        feed_error = normalize_error_text(stat.get("feed_error"))
+        fetch_duration_ms = max(0, safe_int(stat.get("fetch_duration_ms"), default=0))
         ratio = float(relevant) / float(seen) if seen > 0 else 0.0
 
         avg_seen, avg_ratio, avg_inserted = source_baseline(cur, source_id, run_id)
         if avg_seen <= 0:
+            if not feed_ok:
+                anomalies.append(
+                    {
+                        "source_id": source_id,
+                        "source_name": name,
+                        "anomaly_type": "source_fetch_failure",
+                        "severity": "high",
+                        "message": "Source feed fetch failed on initial runs.",
+                        "details": {
+                            "feed_status": feed_status,
+                            "feed_bozo": feed_bozo,
+                            "feed_error": feed_error,
+                            "fetch_duration_ms": fetch_duration_ms,
+                        },
+                    }
+                )
             continue
 
         sample_limited = (
@@ -492,8 +503,16 @@ def detect_anomalies(
             and seen >= max_entries_per_source
             and avg_seen > float(max_entries_per_source)
         )
+        no_new_streak = consecutive_no_new_streak(cur, source_id)
+        fetch_fail_streak = consecutive_feed_fail_streak(cur, source_id)
 
         details = {
+            "feed_ok": feed_ok,
+            "feed_status": feed_status,
+            "feed_bozo": feed_bozo,
+            "feed_error": feed_error,
+            "fetch_duration_ms": fetch_duration_ms,
+            "fetched_entries": fetched_entries,
             "current_seen": seen,
             "current_inserted": inserted,
             "current_relevant": relevant,
@@ -501,8 +520,70 @@ def detect_anomalies(
             "avg_seen": round(avg_seen, 2),
             "avg_ratio": round(avg_ratio, 4),
             "avg_inserted": round(avg_inserted, 2),
+            "no_new_streak": no_new_streak,
+            "fetch_fail_streak": fetch_fail_streak,
             "sample_limited": sample_limited,
         }
+
+        if not feed_ok:
+            anomalies.append(
+                {
+                    "source_id": source_id,
+                    "source_name": name,
+                    "anomaly_type": "source_fetch_failure",
+                    "severity": "high" if fetch_fail_streak >= 2 else "warn",
+                    "message": (
+                        "Feed fetch failed."
+                        if fetch_fail_streak < 2
+                        else f"Feed fetch failed for {fetch_fail_streak} consecutive runs."
+                    ),
+                    "details": details,
+                }
+            )
+            continue
+
+        if feed_bozo and feed_error:
+            anomalies.append(
+                {
+                    "source_id": source_id,
+                    "source_name": name,
+                    "anomaly_type": "source_parse_warning",
+                    "severity": "warn",
+                    "message": "Feed parsed with bozo warning/exception metadata.",
+                    "details": details,
+                }
+            )
+
+        if not sample_limited and avg_seen >= 8 and fetched_entries == 0:
+            anomalies.append(
+                {
+                    "source_id": source_id,
+                    "source_name": name,
+                    "anomaly_type": "source_empty_feed",
+                    "severity": "warn",
+                    "message": "Feed returned no entries.",
+                    "details": details,
+                }
+            )
+
+        if (
+            not sample_limited
+            and avg_inserted >= 1.2
+            and no_new_streak >= 3
+            and seen >= 6
+        ):
+            anomalies.append(
+                {
+                    "source_id": source_id,
+                    "source_name": name,
+                    "anomaly_type": "source_stale_no_new",
+                    "severity": "high" if no_new_streak >= 6 else "warn",
+                    "message": (
+                        f"No new inserts for {no_new_streak} consecutive runs."
+                    ),
+                    "details": details,
+                }
+            )
 
         if not sample_limited and avg_seen >= 10 and seen < max(2.0, avg_seen * 0.35):
             anomalies.append(
@@ -686,8 +767,33 @@ def main() -> None:
             )
 
             for source in cfg["sources"]:
-                feed = feedparser.parse(source["rss"])
-                entries = list(feed.entries)
+                fetch_started = perf_counter()
+                feed_ok = True
+                feed_status: int | None = None
+                feed_bozo = False
+                feed_error: str | None = None
+                entries: list[Any] = []
+
+                try:
+                    feed = feedparser.parse(source["rss"])
+                    entries = list(getattr(feed, "entries", []) or [])
+                    feed_bozo = bool(getattr(feed, "bozo", False))
+                    feed_status = safe_int(getattr(feed, "status", None), default=0) or None
+                    if feed_status and feed_status >= 400:
+                        feed_ok = False
+                        feed_error = f"http_status_{feed_status}"
+                    if feed_bozo:
+                        feed_error = normalize_error_text(getattr(feed, "bozo_exception", None))
+                        if not entries:
+                            feed_ok = False
+                except Exception as exc:
+                    feed_ok = False
+                    feed_error = normalize_error_text(exc)
+                    entries = []
+
+                fetch_duration_ms = int((perf_counter() - fetch_started) * 1000.0)
+                fetched_entries = len(entries)
+
                 if args.max_entries_per_source > 0:
                     entries = entries[: args.max_entries_per_source]
 
@@ -735,6 +841,12 @@ def main() -> None:
                         "source_id": int(source["id"]),
                         "name": str(source["name"]),
                         "lang": str(source["lang"]),
+                        "feed_ok": feed_ok,
+                        "feed_status": feed_status,
+                        "feed_bozo": feed_bozo,
+                        "feed_error": feed_error,
+                        "fetch_duration_ms": fetch_duration_ms,
+                        "fetched_entries": fetched_entries,
                         "seen": source_seen,
                         "inserted": source_inserted,
                         "relevant": source_relevant,
@@ -787,10 +899,17 @@ def main() -> None:
         f"relevant_flagged={total_relevant}, anomalies={len(anomalies)}"
     )
     for stat in source_stats:
+        feed_status = f", status={stat['feed_status']}" if stat.get("feed_status") else ""
+        feed_note = ""
+        if not stat.get("feed_ok", True):
+            feed_note = f", feed_error={stat.get('feed_error') or 'fetch_failed'}"
+        elif stat.get("feed_bozo"):
+            feed_note = ", feed_warning=bozo"
         print(
             f" - {stat['name']} ({stat['lang']}): "
             f"seen={stat['seen']}, inserted={stat['inserted']}, "
-            f"relevant={stat['relevant']}"
+            f"relevant={stat['relevant']}, fetched={stat.get('fetched_entries', 0)}, "
+            f"fetch_ms={stat.get('fetch_duration_ms', 0)}{feed_status}{feed_note}"
         )
 
     if anomalies:

@@ -4,7 +4,7 @@ import pytest
 
 api_main = pytest.importorskip("api.main")
 build_event_fingerprint = api_main.build_event_fingerprint
-build_perspective_snippet = api_main.build_perspective_snippet
+build_perspective_preview = api_main.build_perspective_preview
 build_stories = api_main.build_stories
 canonicalize_url = api_main.canonicalize_url
 detect_content_lang = api_main.detect_content_lang
@@ -411,11 +411,59 @@ def test_build_stories_orders_newest_cluster_first():
     assert "fresh gaza aid update" in stories[0]["title"].lower()
 
 
-def test_build_perspective_snippet_drops_title_duplicates():
+def test_build_perspective_preview_drops_title_duplicates():
     row = {
         "title": "Netanyahu says Trump sees room for Iran deal",
         "summary": "Netanyahu says Trump sees room for Iran deal",
         "snippet": "Netanyahu says Trump sees room for Iran deal",
     }
 
-    assert build_perspective_snippet(row) == ""
+    preview = build_perspective_preview(row, max_chars=120)
+    assert preview["short_text"] == ""
+    assert preview["full_text"] == ""
+    assert preview["truncated"] is False
+
+
+def test_build_perspective_preview_avoids_double_ellipsis_when_truncated():
+    row = {
+        "title": "Gaza update",
+        "summary": (
+            "The Civil Defence in Gaza said around 8,000 bodies remain under rubble.... "
+            "Teams continue rescue operations with limited resources across affected areas."
+        ),
+        "snippet": "",
+    }
+
+    preview = build_perspective_preview(row, max_chars=90)
+    assert preview["truncated"] is True
+    assert str(preview["short_text"]).endswith("...")
+    assert not str(preview["short_text"]).endswith("....")
+
+
+def test_build_stories_marks_truncated_perspective_with_full_text():
+    now = datetime.now(timezone.utc)
+    long_summary = (
+        "Submitted by Mera Aladam. Palestinian children climb through rubble in Gaza. "
+        "Civil defence teams say conditions are difficult with limited resources. "
+        "Thousands remain missing and recovery operations continue throughout the day."
+    )
+    rows = [
+        make_row(
+            url="https://middleeasteye.net/story-1",
+            title="Gaza bodies remain under rubble, Civil Defence says",
+            summary=long_summary,
+            site_domain="middleeasteye.net",
+            source_name="middleeasteye_en",
+            source_lang="en",
+            dt=now,
+            story_terms=["gaza", "rubble", "civil", "defence", "missing"],
+            title_terms=["gaza", "rubble", "civil", "defence"],
+            frame="humanitarian",
+        )
+    ]
+
+    stories = build_stories(rows, story_limit=4, per_story=3)
+    perspective = stories[0]["perspectives"][0]
+
+    assert perspective["snippet_truncated"] is True
+    assert len(perspective["snippet_full"]) > len(perspective["snippet"])

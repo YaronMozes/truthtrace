@@ -185,7 +185,7 @@ def test_choose_final_tone_keeps_rule_on_polarity_flip_without_very_high_confide
     assert source == "rule"
 
 
-def test_choose_final_tone_allows_supportive_override_from_neutral_with_moderately_high_confidence():
+def test_choose_final_tone_supportive_override_from_neutral_high_confidence():
     tone, score, source = choose_final_tone(
         rule_tone="neutral",
         rule_score=0.0,
