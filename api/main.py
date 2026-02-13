@@ -813,8 +813,14 @@ def story_divergence(
     frame_split = 1.0 - (float(frame_max) / float(total)) if total > 0 else 0.0
     tone_split = 1.0 - (float(tone_max) / float(total)) if total > 0 else 0.0
 
-    score = max(0.0, min(100.0, (0.62 * frame_split + 0.38 * tone_split) * 100.0))
-    if score >= 58.0:
+    # Reward stories where both framing and tone are split across outlets,
+    # not only one axis.
+    balance_bonus = min(frame_split, tone_split) * 8.0
+    score = max(
+        0.0,
+        min(100.0, ((0.62 * frame_split + 0.38 * tone_split) * 100.0) + balance_bonus),
+    )
+    if score >= 50.0:
         level = "high"
     elif score >= 32.0:
         level = "medium"
@@ -965,7 +971,7 @@ def build_stories(
             perspective_lang = row.get("article_lang") or row.get("source_lang") or "en"
             if perspective_lang != cluster["lang"]:
                 continue
-            perspective_preview = build_perspective_preview(row, max_chars=420)
+            perspective_preview = build_perspective_preview(row, max_chars=200)
             perspectives.append(
                 {
                     "source": row.get("site_label") or site_key,
