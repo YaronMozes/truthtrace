@@ -1,0 +1,5 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+transformers==4.46.3
+torch==2.5.1+cpu
+accelerate==1.1.1
+sentencepiece==0.2.0

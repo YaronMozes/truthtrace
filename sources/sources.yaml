@@ -1,0 +1,412 @@
+sources:
+  - name: timesofisrael_en
+    lang: en
+    rss: "https://www.timesofisrael.com/feed/"
+
+  - name: jpost_israel_en
+    lang: en
+    rss: "https://www.jpost.com/rss/rssfeedsisraelnews.aspx"
+
+  - name: jpost_headlines_en
+    lang: en
+    rss: "https://www.jpost.com/rss/rssfeedsheadlines.aspx"
+
+  - name: bbc_middle_east
+    lang: en
+    rss: "http://feeds.bbci.co.uk/news/world/middle_east/rss.xml"
+
+  - name: bbc_world
+    lang: en
+    rss: "http://feeds.bbci.co.uk/news/world/rss.xml"
+
+  - name: guardian_world
+    lang: en
+    rss: "http://www.theguardian.com/world/rss"
+
+  - name: cnn_world
+    lang: en
+    rss: "http://rss.cnn.com/rss/edition_world.rss"
+
+  - name: fox_latest_en
+    lang: en
+    rss: "https://moxie.foxnews.com/google-publisher/latest.xml"
+
+  - name: rt_world_en
+    lang: en
+    rss: "https://www.rt.com/rss/news/"
+
+  - name: aa_world_en
+    lang: en
+    rss: "https://www.aa.com.tr/en/rss/default?cat=world"
+
+  - name: dw_world
+    lang: en
+    rss: "https://rss.dw.com/rdf/rss-en-world"
+
+  - name: dw_all_en
+    lang: en
+    rss: "https://rss.dw.com/rdf/rss-en-all"
+
+  - name: nyt_world
+    lang: en
+    rss: "https://rss.nytimes.com/services/xml/rss/nyt/World.xml"
+
+  - name: france24_world
+    lang: en
+    rss: "https://www.france24.com/en/world/rss"
+
+  - name: france24_all_en
+    lang: en
+    rss: "https://www.france24.com/en/rss"
+
+  - name: cbs_world
+    lang: en
+    rss: "https://www.cbsnews.com/latest/rss/world"
+
+  - name: abc_international
+    lang: en
+    rss: "https://abcnews.go.com/abcnews/internationalheadlines"
+
+  - name: abc_topstories_en
+    lang: en
+    rss: "https://abcnews.go.com/abcnews/topstories"
+
+  - name: npr_world
+    lang: en
+    rss: "https://feeds.npr.org/1004/rss.xml"
+
+  - name: skynews_world
+    lang: en
+    rss: "https://feeds.skynews.com/feeds/rss/world.xml"
+
+  - name: skynews_us_en
+    lang: en
+    rss: "https://feeds.skynews.com/feeds/rss/us.xml"
+
+  - name: nbc_world
+    lang: en
+    rss: "https://feeds.nbcnews.com/nbcnews/public/world"
+
+  - name: time_world
+    lang: en
+    rss: "https://time.com/world/feed/"
+
+  - name: latimes_world
+    lang: en
+    rss: "https://www.latimes.com/world-nation/rss2.0.xml"
+
+  - name: hindustantimes_world
+    lang: en
+    rss: "https://www.hindustantimes.com/feeds/rss/world-news/rssfeed.xml"
+
+  - name: euronews_en
+    lang: en
+    rss: "https://www.euronews.com/rss?level=theme&name=news"
+
+  - name: independent_world_en
+    lang: en
+    rss: "https://www.independent.co.uk/news/world/rss"
+
+  - name: telegraph_world_en
+    lang: en
+    rss: "https://www.telegraph.co.uk/rss.xml"
+
+  - name: newsweek_world_en
+    lang: en
+    rss: "https://www.newsweek.com/rss"
+
+  - name: scmp_world_en
+    lang: en
+    rss: "https://www.scmp.com/rss/91/feed"
+
+  - name: straitstimes_world_en
+    lang: en
+    rss: "https://www.straitstimes.com/news/world/rss.xml"
+
+  - name: newarab_en
+    lang: en
+    rss: "https://www.newarab.com/rss.xml"
+
+  - name: firstpost_world_en
+    lang: en
+    rss: "https://www.firstpost.com/commonfeeds/v1/mfp/rss/world.xml"
+
+  - name: thehindu_world_en
+    lang: en
+    rss: "https://www.thehindu.com/news/international/feeder/default.rss"
+
+  - name: timesofindia_world_en
+    lang: en
+    rss: "https://timesofindia.indiatimes.com/rssfeeds/296589292.cms"
+
+  - name: nypost_world_en
+    lang: en
+    rss: "https://nypost.com/world-news/feed/"
+
+  - name: washingtontimes_world_en
+    lang: en
+    rss: "https://www.washingtontimes.com/rss/headlines/news/world/"
+
+  - name: middleeasteye_en
+    lang: en
+    rss: "https://www.middleeasteye.net/rss"
+
+  - name: wsj_world_en
+    lang: en
+    rss: "https://feeds.a.dj.com/rss/RSSWorldNews.xml"
+
+  - name: almonitor_en
+    lang: en
+    rss: "https://www.al-monitor.com/rss"
+
+  - name: jns_en
+    lang: en
+    rss: "https://www.jns.org/feed/"
+
+  - name: israelnationalnews_en
+    lang: en
+    rss: "https://www.israelnationalnews.com/Rss.aspx"
+
+  - name: timesofisrael_israel_en
+    lang: en
+    rss: "https://www.timesofisrael.com/israel-inside/feed/"
+
+  - name: rfi_world_en
+    lang: en
+    rss: "https://www.rfi.fr/en/rss"
+
+  - name: pbs_world_en
+    lang: en
+    rss: "https://www.pbs.org/newshour/feeds/rss/world"
+
+  - name: ndtv_world_en
+    lang: en
+    rss: "https://feeds.feedburner.com/ndtvnews-world-news"
+
+  - name: thecradle_en
+    lang: en
+    rss: "https://thecradle.co/feed"
+
+  - name: jewishnews_en
+    lang: en
+    rss: "https://www.jewishnews.co.uk/feed/"
+
+  - name: algemeiner_en
+    lang: en
+    rss: "https://www.algemeiner.com/feed/"
+
+  - name: mondoweiss_en
+    lang: en
+    rss: "https://mondoweiss.net/feed/"
+
+  - name: middleeastmonitor_en
+    lang: en
+    rss: "https://www.middleeastmonitor.com/feed/"
+
+  - name: france24_middleeast_en
+    lang: en
+    rss: "https://www.france24.com/en/middle-east/rss"
+
+  - name: jewishpress_israel_en
+    lang: en
+    rss: "https://www.jewishpress.com/news/israel/feed/"
+
+  - name: israelhayom_en
+    lang: en
+    rss: "https://www.israelhayom.com/feed/"
+
+  - name: mag972_en
+    lang: en
+    rss: "https://www.972mag.com/feed/"
+
+  - name: ynet_he
+    lang: he
+    rss: "https://www.ynet.co.il/Integration/StoryRss2.xml"
+
+  - name: ynet_world_he
+    lang: he
+    rss: "https://www.ynet.co.il/Integration/StoryRss550.xml"
+
+  - name: walla_news
+    lang: he
+    rss: "https://rss.walla.co.il/feed/1?type=main"
+
+  - name: walla_breaking_he
+    lang: he
+    rss: "https://rss.walla.co.il/feed/22?type=main"
+
+  - name: israelhayom_he
+    lang: he
+    rss: "https://www.israelhayom.co.il/rss"
+
+  - name: maariv_he
+    lang: he
+    rss: "https://www.maariv.co.il/Rss/RssFeedsMivzakiChadashot"
+
+  - name: srugim_he
+    lang: he
+    rss: "https://www.srugim.co.il/feed"
+
+  - name: inn_he
+    lang: he
+    rss: "https://www.inn.co.il/Rss.aspx"
+
+  - name: globes_he
+    lang: he
+    rss: "https://www.globes.co.il/webservice/rss/rssfeeder.asmx/FeederNode?iID=2"
+
+  - name: now14_he
+    lang: he
+    rss: "https://www.now14.co.il/feed"
+
+  - name: bhol_he
+    lang: he
+    rss: "https://www.bhol.co.il/rss"
+
+  - name: kolhair_he
+    lang: he
+    rss: "https://www.kolhair.co.il/feed"
+
+  - name: mida_he
+    lang: he
+    rss: "https://mida.org.il/feed/"
+
+  - name: kipa_he
+    lang: he
+    rss: "https://www.kipa.co.il/feed/"
+
+  - name: israeldefense_he
+    lang: he
+    rss: "https://www.israeldefense.co.il/rss.xml"
+
+  - name: kolhazman_he
+    lang: he
+    rss: "https://www.kolhazman.co.il/feed/"
+
+  - name: mishpacha_he
+    lang: he
+    rss: "https://mishpacha.com/feed/"
+
+  - name: hidabroot_he
+    lang: he
+    rss: "https://www.hidabroot.org/rss"
+
+  - name: news1_he
+    lang: he
+    rss: "https://www.news1.co.il/rss"
+
+  - name: mivzaklive_he
+    lang: he
+    rss: "https://www.mivzaklive.co.il/feed/"
+
+  - name: kore_he
+    lang: he
+    rss: "https://www.kore.co.il/feed/"
+
+  - name: jdn_he
+    lang: he
+    rss: "https://www.jdn.co.il/feed/"
+
+  - name: ch10_he
+    lang: he
+    rss: "https://ch10.co.il/feed/"
+
+  - name: alaraby_ar
+    lang: ar
+    rss: "https://www.alaraby.co.uk/rss.xml"
+
+  - name: france24_arabic
+    lang: ar
+    rss: "https://www.france24.com/ar/rss"
+
+  - name: cnn_arabic
+    lang: ar
+    rss: "http://arabic.cnn.com/rss"
+
+  - name: rt_arabic
+    lang: ar
+    rss: "https://arabic.rt.com/rss/"
+
+  - name: euronews_ar
+    lang: ar
+    rss: "https://arabic.euronews.com/rss"
+
+  - name: independentarabia_ar
+    lang: ar
+    rss: "https://www.independentarabia.com/rss.xml"
+
+  - name: dw_arabic
+    lang: ar
+    rss: "https://rss.dw.com/xml/rss-ar-all"
+
+  - name: bbc_arabic
+    lang: ar
+    rss: "https://feeds.bbci.co.uk/arabic/rss.xml"
+
+  - name: youm7_ar
+    lang: ar
+    rss: "https://www.youm7.com/rss/SectionRss?SectionID=65"
+
+  - name: akhbar_alaan_ar
+    lang: ar
+    rss: "https://www.akhbaralaan.net/feed"
+
+  - name: almasryalyoum_ar
+    lang: ar
+    rss: "https://www.almasryalyoum.com/rss/rssfeeds"
+
+  - name: arabicpost_ar
+    lang: ar
+    rss: "https://arabicpost.net/feed/"
+
+  - name: almanar_ar
+    lang: ar
+    rss: "https://www.almanar.com.lb/rss"
+
+  - name: sana_sy_ar
+    lang: ar
+    rss: "https://sana.sy/?feed=rss2"
+
+  - name: alquds_ar
+    lang: ar
+    rss: "https://www.alquds.co.uk/feed/"
+
+  - name: annahar_ar
+    lang: ar
+    rss: "https://www.annahar.com/rss"
+
+  - name: arabic_sputnik_ar
+    lang: ar
+    rss: "https://sputnikarabic.ae/export/rss2/archive/index.xml"
+
+  - name: france24_middleeast_ar
+    lang: ar
+    rss: "https://www.france24.com/ar/%D8%A7%D9%84%D8%B4%D8%B1%D9%82-%D8%A7%D9%84%D8%A3%D9%88%D8%B3%D8%B7/rss"
+
+  - name: albawaba_ar
+    lang: ar
+    rss: "https://www.albawaba.com/rss.xml"
+
+  - name: alhurra_ar
+    lang: ar
+    rss: "https://www.alhurra.com/rss"
+
+  - name: raialyoum_ar
+    lang: ar
+    rss: "https://www.raialyoum.com/feed/"
+
+  - name: noonpost_ar
+    lang: ar
+    rss: "https://www.noonpost.com/feed/"
+
+  - name: almodon_ar
+    lang: ar
+    rss: "https://www.almodon.com/rss"
+
+  - name: syria_tv_ar
+    lang: ar
+    rss: "https://www.syria.tv/feed"
+
+  - name: alwatan_sy_ar
+    lang: ar
+    rss: "https://www.alwatan.sy/feed/"

@@ -1,0 +1,26 @@
+# Python caches and build outputs
+__pycache__/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+
+# Local env and secrets
+.env
+.env.*
+!.env.example
+
+# Generated data/model artifacts
+ingestor/ml_artifacts/
+
+# Docker/DB local state
+pgdata/
+db/pgdata/
+
+# OS/editor files
+.DS_Store
+*.log

@@ -1,0 +1,86 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: truthtrace
+      POSTGRES_USER: truthtrace
+      POSTGRES_PASSWORD: truthtrace
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U truthtrace -d truthtrace"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  ingestor:
+    image: truthtrace/ingestor:local
+    build:
+      context: .
+      dockerfile: ingestor/Dockerfile
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: truthtrace
+      PGUSER: truthtrace
+      PGPASSWORD: truthtrace
+      SOURCES_YAML: /app/sources/sources.yaml
+    volumes:
+      - ./sources:/app/sources:ro
+      - ./ingestor:/app/ingestor
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  collector:
+    image: truthtrace/ingestor:local
+    build:
+      context: .
+      dockerfile: ingestor/Dockerfile
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: truthtrace
+      PGUSER: truthtrace
+      PGPASSWORD: truthtrace
+      SOURCES_YAML: /app/sources/sources.yaml
+      INGEST_INTERVAL_SECONDS: "900"
+      INGEST_MAX_ENTRIES: "50"
+    command:
+      - /bin/sh
+      - -lc
+      - |
+        echo "TruthTrace collector started (interval=$${INGEST_INTERVAL_SECONDS}s, max_entries=$${INGEST_MAX_ENTRIES})"
+        while true; do
+          python -u /app/ingestor/main.py --max-entries-per-source "$${INGEST_MAX_ENTRIES}"
+          sleep "$${INGEST_INTERVAL_SECONDS}"
+        done
+    restart: unless-stopped
+    volumes:
+      - ./sources:/app/sources:ro
+      - ./ingestor:/app/ingestor
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: api/Dockerfile
+    environment:
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: truthtrace
+      PGUSER: truthtrace
+      PGPASSWORD: truthtrace
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:

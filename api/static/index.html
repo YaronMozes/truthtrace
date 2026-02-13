@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TruthTrace | Israel Narrative Monitor</title>
+  <meta
+    name="description"
+    content="Track how different news websites frame Israel in English, Hebrew, and Arabic over time."
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Manrope:wght@400;500;600;700;800&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/styles.css?v=israel-monitor-9" />
+</head>
+<body>
+  <div class="bg-layer"></div>
+
+  <main class="shell">
+    <header class="topbar">
+      <div class="brand-wrap">
+        <div class="brand-mark">TT</div>
+        <div>
+          <div class="brand-title">TruthTrace</div>
+          <div class="brand-sub">Israel narrative monitor across sites and languages</div>
+        </div>
+      </div>
+
+      <div class="controls">
+        <label class="control">
+          <span>Language</span>
+          <select id="langFilter">
+            <option value="all" selected>All (EN + HE + AR)</option>
+            <option value="en">English</option>
+            <option value="he">Hebrew</option>
+            <option value="ar">Arabic</option>
+          </select>
+        </label>
+
+        <label class="control">
+          <span>Window</span>
+          <select id="daysFilter">
+            <option value="1">Last 24h</option>
+            <option value="3">Last 72h</option>
+            <option value="7" selected>Last 7 days</option>
+            <option value="30">Last 30 days</option>
+          </select>
+        </label>
+
+        <button id="refreshBtn" type="button">Refresh</button>
+      </div>
+    </header>
+
+    <section class="hero-card">
+      <h1>How Different Websites Tell The Israel Story</h1>
+      <p>
+        We ingest news continuously, detect Israel-related coverage, classify framing and tone,
+        and show where outlets diverge on the same events.
+      </p>
+      <div id="status" class="status">Loading dashboard...</div>
+    </section>
+
+    <section class="kpi-grid">
+      <article class="kpi-card">
+        <div class="kpi-label">Relevant Articles</div>
+        <div id="kpiRelevant" class="kpi-value">-</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Tracked Sources</div>
+        <div id="kpiSources" class="kpi-value">-</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Coverage Ratio</div>
+        <div id="kpiRatio" class="kpi-value">-</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Latest Update</div>
+        <div id="kpiUpdated" class="kpi-value small">-</div>
+      </article>
+    </section>
+
+    <section class="layout-grid">
+      <article class="panel stories-panel">
+        <div class="panel-head">
+          <h2>Recent Story Splits</h2>
+          <span id="storiesMeta" class="panel-meta"></span>
+        </div>
+        <ul id="storiesList" class="stories-list"></ul>
+      </article>
+
+      <article class="panel sources-panel">
+        <div class="panel-head">
+          <h2>Source Positioning</h2>
+          <span class="panel-meta">Tone and dominant frame by site</span>
+        </div>
+        <div class="table-wrap">
+          <table class="sources-table">
+            <thead>
+              <tr>
+                <th>Source</th>
+                <th>Lang</th>
+                <th>Articles</th>
+                <th>Tone</th>
+                <th>Dominant frame</th>
+              </tr>
+            </thead>
+            <tbody id="sourcesBody"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <section class="panel timeline-panel">
+      <div class="panel-head">
+        <h2>Narrative Timeline</h2>
+        <span class="panel-meta">Daily distribution of supportive, neutral, and critical tone</span>
+      </div>
+      <div id="timelineChart" class="timeline-chart"></div>
+    </section>
+
+    <section class="layout-grid ops-grid">
+      <article class="panel">
+        <div class="panel-head">
+          <h2>Pipeline Runs</h2>
+          <span class="panel-meta">Ingestion throughput and status</span>
+        </div>
+        <div id="runSummary" class="ops-summary">Loading run health...</div>
+        <div id="opsKpiRow" class="ops-kpi-row"></div>
+        <div class="table-wrap">
+          <table class="sources-table">
+            <thead>
+              <tr>
+                <th>Run</th>
+                <th>Status</th>
+                <th>Duration</th>
+                <th>Seen</th>
+                <th>Inserted</th>
+                <th>Relevant</th>
+                <th>Anomalies</th>
+              </tr>
+            </thead>
+            <tbody id="runsBody"></tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="panel">
+        <div class="panel-head">
+          <h2>Anomalies</h2>
+          <span class="panel-meta">Auto-detected data quality shifts</span>
+        </div>
+        <div id="anomalySummary" class="ops-summary">Loading anomaly status...</div>
+        <ul id="anomaliesList" class="anomaly-list"></ul>
+      </article>
+    </section>
+  </main>
+
+  <script src="/static/app.js?v=israel-monitor-9" defer></script>
+</body>
+</html>

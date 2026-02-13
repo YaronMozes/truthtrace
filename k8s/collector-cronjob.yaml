@@ -1,0 +1,65 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: truthtrace-collector
+spec:
+  schedule: "*/15 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: ingestor
+              image: truthtrace/ingestor:local
+              imagePullPolicy: IfNotPresent
+              command: ["python", "-u", "/app/ingestor/main.py", "--max-entries-per-source", "60"]
+              env:
+                - name: PGHOST
+                  valueFrom:
+                    secretKeyRef:
+                      name: truthtrace-db
+                      key: host
+                - name: PGPORT
+                  valueFrom:
+                    secretKeyRef:
+                      name: truthtrace-db
+                      key: port
+                - name: PGDATABASE
+                  valueFrom:
+                    secretKeyRef:
+                      name: truthtrace-db
+                      key: database
+                - name: PGUSER
+                  valueFrom:
+                    secretKeyRef:
+                      name: truthtrace-db
+                      key: user
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: truthtrace-db
+                      key: password
+                - name: SOURCES_YAML
+                  value: /app/sources/sources.yaml
+              volumeMounts:
+                - name: sources-config
+                  mountPath: /app/sources
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: "200m"
+                  memory: "256Mi"
+                limits:
+                  cpu: "1000m"
+                  memory: "1Gi"
+          volumes:
+            - name: sources-config
+              configMap:
+                name: truthtrace-sources
+                items:
+                  - key: sources.yaml
+                    path: sources.yaml

@@ -1,0 +1,19 @@
+.git
+.github
+.venv
+.pytest_cache
+.ruff_cache
+.env
+.env.*
+__pycache__
+**/__pycache__
+*.py[cod]
+
+# Large local artifacts not needed for image build
+ingestor/ml_artifacts
+db/pgdata
+pgdata
+
+# Local/editor files
+.DS_Store
+*.log

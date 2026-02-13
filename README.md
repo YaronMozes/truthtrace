@@ -1,0 +1,180 @@
+# TruthTrace: Israel Narrative Monitor
+
+TruthTrace has one purpose: track how different news websites frame Israel over time.
+
+The pipeline supports 3 languages (`en`, `he`, `ar`) and produces:
+- Israel relevance detection
+- framing classification (`security`, `diplomacy`, `humanitarian`, `domestic`, `legal`, `economy`, `mixed`)
+- tone classification (`supportive`, `neutral`, `critical`)
+- story-level cross-source comparison and daily trends
+- story divergence scoring (`low` / `medium` / `high`)
+
+## Data Engineering Highlights
+
+- **Robust ETL pipeline**: idempotent RSS ingestion + analysis upserts.
+- **Pipeline observability**:
+  - run log table: `pipeline_runs`
+  - per-source run metrics: `source_ingest_metrics`
+  - anomaly events: `pipeline_anomalies`
+- **Anomaly detection**:
+  - source volume drops/spikes
+  - no-new-items detection
+  - relevance ratio drops/spikes
+- **Containerized runtime**:
+  - Docker Compose local stack
+  - continuous collector service
+- **Kubernetes path**:
+  - API deployment + service
+  - collector `CronJob` (15-minute schedule)
+- **CI/CD checks**:
+  - lint, tests, compose validation, image builds
+
+## Architecture
+
+- `ingestor/main.py`: RSS ingestion + Israel analysis + run/anomaly tracking
+- `api/main.py`: dashboard + operations APIs
+- `api/static/`: monitoring UI
+- `db/init.sql`: schema
+- `sources/sources.yaml`: expanded source registry in 3 languages
+- `k8s/`: optional Kubernetes manifests
+
+## Quick Start
+
+1. Start services and build images:
+
+```bash
+docker compose up -d postgres
+docker compose build api ingestor
+```
+
+2. Start continuous collection and API:
+
+```bash
+docker compose up -d collector api
+```
+
+3. Open:
+
+- `http://127.0.0.1:8000`
+
+## Collector Tuning
+
+Default collector cadence is every 15 minutes (`900` seconds).
+
+Override interval and per-source fetch size when starting collector:
+
+```bash
+INGEST_INTERVAL_SECONDS=600 INGEST_MAX_ENTRIES=60 docker compose up -d collector
+```
+
+Useful commands:
+
+```bash
+docker compose logs -f collector
+docker compose run --rm ingestor python -u /app/ingestor/main.py --max-entries-per-source 60
+```
+
+## API Endpoints
+
+Core analytics:
+- `GET /health`
+- `GET /dashboard?days=7&lang=all|en|he|ar`
+- `GET /overview?days=7&lang=all|en|he|ar`
+- `GET /stories?days=7&lang=all|en|he|ar&limit=8&per_story=5`
+- `GET /sources?days=30&lang=all|en|he|ar&limit=20`
+- `GET /timeline?days=30&lang=all|en|he|ar`
+
+Ops/monitoring:
+- `GET /ops/summary?days=7&run_limit=12&anomaly_limit=25`
+- `GET /ops/runs?limit=20`
+- `GET /ops/anomalies?days=7&limit=50`
+- `GET /ops/kpis?days=7`
+
+## Linux Ops Script
+
+Quick pipeline health check:
+
+```bash
+./scripts/check_pipeline_health.sh
+# or
+./scripts/check_pipeline_health.sh http://127.0.0.1:8000
+```
+
+Strict mode (exit non-zero if SLA-like thresholds are violated):
+
+```bash
+STRICT=1 MIN_SUCCESS_RATE=80 MAX_AVG_ANOMALIES=10 ./scripts/check_pipeline_health.sh
+```
+
+## Kubernetes (Optional)
+
+Use manifests in `k8s/`:
+
+```bash
+kubectl apply -k k8s
+```
+
+See `k8s/README.md` for required secret and verification commands.
+
+## Notes
+
+- This is Israel-only by design.
+- Historical comparisons come from continuous ingestion over time.
+- Source list is editable in `sources/sources.yaml`.
+
+## Local ML Upgrade (No API Needed)
+
+You can bootstrap a stronger local stance model pipeline without paid APIs.
+
+1. Export benchmark records and baseline report:
+
+```bash
+docker compose run --rm ingestor python -m ingestor.ml.benchmark --days 45 --limit 30000 --out-dir /app/ingestor/ml_artifacts
+```
+
+2. Run local labeling (ML deps are included in the ingestor image):
+
+```bash
+docker compose run --rm ingestor python -m ingestor.ml.auto_label_local --input /app/ingestor/ml_artifacts/tone_records.jsonl --out-dir /app/ingestor/ml_artifacts
+```
+
+`requirements-ml.txt` uses CPU Torch wheels and is installed in `truthtrace/ingestor:local`.
+
+3. Build balanced silver dataset for training:
+
+```bash
+docker compose run --rm ingestor python -m ingestor.ml.build_silver --records /app/ingestor/ml_artifacts/tone_records.jsonl --labels /app/ingestor/ml_artifacts/tone_ml_labels.jsonl --out-dir /app/ingestor/ml_artifacts/silver
+```
+
+The silver builder auto-bootstraps neutral examples and caps neutral volume per language so the model does not collapse into polarized-only predictions.
+
+4. Train a local multilingual classifier:
+
+```bash
+docker compose run --rm ingestor python -m ingestor.ml.train_tone_model --data-dir /app/ingestor/ml_artifacts/silver --out-dir /app/ingestor/ml_artifacts/models/tone_xlmr_v2 --epochs 6
+```
+
+5. Backfill recent rows with model+rule fusion:
+
+```bash
+docker compose run --rm ingestor python -m ingestor.ml.backfill_tone --days 30 --min-confidence 0.76 --min-margin 0.18
+```
+
+Or run all steps in one command:
+
+```bash
+./scripts/run_local_ml_pipeline.sh
+# include training:
+TRAIN_MODEL=1 TRAIN_DATASET=silver ./scripts/run_local_ml_pipeline.sh
+TRAIN_MODEL=1 TRAIN_DATASET=silver TRAIN_OUT_DIR=models/tone_xlmr_v2 ./scripts/run_local_ml_pipeline.sh
+```
+
+Outputs:
+- `ingestor/ml_artifacts/benchmark_report.json`
+- `ingestor/ml_artifacts/audit_low_conf_samples.jsonl`
+- `ingestor/ml_artifacts/tone_ml_labels.jsonl`
+- `ingestor/ml_artifacts/silver/train.jsonl` + `val.jsonl` + `test.jsonl`
+
+Runtime inference loads `TONE_MODEL_DIR` when set, otherwise prefers:
+1. `ingestor/ml_artifacts/models/tone_xlmr_v2`
+2. `ingestor/ml_artifacts/models/tone_xlmr`
