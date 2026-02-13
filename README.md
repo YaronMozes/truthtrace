@@ -25,6 +25,9 @@ The pipeline supports 3 languages (`en`, `he`, `ar`) and produces:
 - **Containerized runtime**:
   - Docker Compose local stack
   - continuous collector service
+- **Orchestration path (optional but real)**:
+  - Airflow scheduler/web UI
+  - task DAGs for ingestion, health checks, and daily ML prep
 - **CI/CD checks**:
   - lint, tests, compose validation, image builds
 
@@ -35,6 +38,32 @@ The pipeline supports 3 languages (`en`, `he`, `ar`) and produces:
 - `api/static/`: monitoring UI
 - `db/init.sql`: single source-of-truth schema (used by Postgres init and ingestor schema ensure step)
 - `sources/sources.yaml`: expanded source registry in 3 languages
+- `airflow/dags/`: orchestrated pipelines (optional)
+
+### Flow (Runtime)
+
+```mermaid
+flowchart LR
+  A[sources/sources.yaml RSS feeds] --> B[Ingestor: ingestor/main.py]
+  B --> C[(PostgreSQL)]
+  C --> D[API: /dashboard + /ops/*]
+  D --> E[UI: api/static/*]
+  B --> F[pipeline_runs]
+  B --> G[source_ingest_metrics]
+  B --> H[pipeline_anomalies]
+```
+
+### Flow (Airflow Optional)
+
+```mermaid
+flowchart LR
+  I[truthtrace_ingest_15m DAG] --> J[ingest_rss]
+  J --> K[check_pipeline_health]
+  J --> L[check_source_health]
+
+  M[truthtrace_ml_daily_prep DAG] --> N[benchmark_export]
+  N --> O[backfill_tone]
+```
 
 ## What Is Core Vs Optional
 
@@ -47,6 +76,7 @@ Optional but intentional modules:
 - `ingestor/ml/*` and `scripts/run_local_ml_pipeline.sh` (training/benchmark workflow)
 - Ops-only scripts: `scripts/check_pipeline_health.sh`, `scripts/check_source_health.sh`
 - Ops API endpoints (`/ops/summary`, `/ops/source-health`) used by monitoring scripts and automation
+- Airflow DAGs and service (`airflow/*`) for scheduled orchestration
 
 ## Quick Start
 
@@ -82,6 +112,37 @@ Useful commands:
 ```bash
 docker compose logs -f collector
 docker compose run --rm ingestor python -u /app/ingestor/main.py --max-entries-per-source 60
+```
+
+## Airflow Orchestration (Optional)
+
+Run Airflow locally (real scheduler + web UI):
+
+```bash
+docker compose build airflow
+docker compose up -d airflow
+```
+
+Open:
+
+- `http://127.0.0.1:8080`
+- default local login: `admin` / `admin`
+
+Included DAGs:
+
+- `truthtrace_ingest_15m`:
+  - runs ingestion every 15 minutes
+  - then runs pipeline/source health checks
+- `truthtrace_ml_daily_prep`:
+  - daily benchmark export
+  - tone backfill refresh
+
+Useful commands:
+
+```bash
+docker compose exec airflow airflow dags list
+docker compose exec airflow airflow tasks list truthtrace_ingest_15m
+docker compose exec airflow airflow dags trigger truthtrace_ml_daily_prep
 ```
 
 ## API Endpoints

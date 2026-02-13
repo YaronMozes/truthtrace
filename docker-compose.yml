@@ -34,6 +34,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      api:
+        condition: service_started
 
   collector:
     image: truthtrace/ingestor:local
@@ -82,5 +84,61 @@ services:
       postgres:
         condition: service_healthy
 
+  airflow:
+    build:
+      context: .
+      dockerfile: airflow/Dockerfile
+    environment:
+      AIRFLOW__CORE__EXECUTOR: SequentialExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "False"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/airflow.db
+      AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "True"
+      AIRFLOW_UID: "50000"
+      AIRFLOW_USER: admin
+      AIRFLOW_PASSWORD: admin
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGDATABASE: truthtrace
+      PGUSER: truthtrace
+      PGPASSWORD: truthtrace
+      SOURCES_YAML: /app/sources/sources.yaml
+      INGEST_MAX_ENTRIES: "50"
+      ML_DAYS: "45"
+      ML_LIMIT: "30000"
+      ML_OUT_DIR: /app/ingestor/ml_artifacts
+      ML_MODEL: MoritzLaurer/mDeBERTa-v3-base-mnli-xnli
+      ML_MAX_PER_BUCKET: "1200"
+      ML_MIN_CONF: "0.62"
+      ML_MIN_MARGIN: "0.08"
+      ML_HIGH_CONF_OVERRIDE: "0.8"
+    entrypoint:
+      - /bin/bash
+      - -lc
+      - |
+        airflow db migrate &&
+        airflow users create \
+          --username "$${AIRFLOW_USER}" \
+          --password "$${AIRFLOW_PASSWORD}" \
+          --firstname TruthTrace \
+          --lastname Admin \
+          --role Admin \
+          --email admin@truthtrace.local || true
+        airflow scheduler &
+        exec airflow webserver
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - airflow_home:/opt/airflow
+      - ./airflow/dags:/opt/airflow/dags
+      - ./ingestor:/app/ingestor
+      - ./scripts:/app/scripts:ro
+      - ./sources:/app/sources:ro
+      - ./db:/app/db:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   pgdata:
+  airflow_home:
